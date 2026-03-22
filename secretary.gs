@@ -31,14 +31,19 @@ function createDailySchedule() {
   var events = getTodayEvents(today);
   var freeSlots = getFreeSlots(today, events);
   var result = assignTasks(freeSlots, TASKS);
-  var output = formatSchedule(today, events, result.assignments, result.unassigned);
 
-  // 結果をポップアップで表示
-  var ui = SpreadsheetApp.getUi ? SpreadsheetApp.getUi() : null;
-  Logger.log(output);
+  // カレンダーにタスクイベントとして登録
+  var created = saveToCalendar(result.assignments);
 
-  // Googleドキュメントに保存
-  saveToDoc(today, output);
+  // ログに結果を表示
+  var tz = Session.getScriptTimeZone();
+  Logger.log("✅ " + created + " 件のタスクをカレンダーに登録しました");
+  if (result.unassigned.length) {
+    Logger.log("⚠️ 割り当てできなかったタスク:");
+    result.unassigned.forEach(function(t) {
+      Logger.log("  - " + t.title + " (" + t.duration + "分)");
+    });
+  }
 }
 
 // ============================================================
@@ -170,82 +175,27 @@ function assignTasks(freeSlots, tasks) {
 }
 
 // ============================================================
-//  テキスト形式で時間割を整形
+//  タスクをGoogleカレンダーのイベントとして登録
 // ============================================================
-function formatSchedule(date, events, assignments, unassigned) {
-  var dateStr = Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyy年MM月dd日 (EEE)");
-  var lines = [];
+function saveToCalendar(assignments) {
+  var calendar = CalendarApp.getDefaultCalendar();
+  var priorityLabel = ["【優先度:高】", "【優先度:中】", "【優先度:低】"];
+  var count = 0;
 
-  lines.push("========================================");
-  lines.push("📅 " + dateStr + " の時間割");
-  lines.push("========================================");
-  lines.push("");
-
-  // 終日予定
-  var allday = events.filter(function(e) { return e.isAllDay; });
-  if (allday.length) {
-    lines.push("【終日の予定】");
-    allday.forEach(function(e) { lines.push("  📌 " + e.title); });
-    lines.push("");
-  }
-
-  // タイムライン（予定 + タスク割り当てを統合・ソート）
-  var timeline = [];
-  events.filter(function(e) { return !e.isAllDay; }).forEach(function(e) {
-    timeline.push({ start: e.start, end: e.end, label: "🗓  " + e.title + (e.location ? "  📍" + e.location : ""), type: "event" });
-  });
   assignments.forEach(function(a) {
-    var icon = a.type === "buffer" ? "⏸  " : (["🔴 ","🟡 ","🟢 "][a.priority-1] || "🟡 ");
-    timeline.push({ start: a.start, end: a.end, label: icon + a.title, type: a.type });
+    // バッファ枠はカレンダーに登録しない
+    if (a.type === "buffer") return;
+
+    var label = (priorityLabel[a.priority - 1] || "") + " " + a.title;
+    var options = {
+      description: "秘書アシスタントが自動スケジュールしたタスクです。\n優先度: " + a.priority,
+    };
+
+    calendar.createEvent(label, a.start, a.end, options);
+    count++;
   });
-  // 昼休み表示
-  if (CONFIG.lunchStart && CONFIG.lunchEnd) {
-    var d = date;
-    timeline.push({
-      start: parseTime(d, CONFIG.lunchStart),
-      end:   parseTime(d, CONFIG.lunchEnd),
-      label: "🍱  昼休み",
-      type:  "lunch",
-    });
-  }
-  timeline.sort(function(a, b) { return a.start - b.start; });
 
-  lines.push("【タイムライン】");
-  var tz = Session.getScriptTimeZone();
-  timeline.forEach(function(item) {
-    var s = Utilities.formatDate(item.start, tz, "HH:mm");
-    var e = Utilities.formatDate(item.end,   tz, "HH:mm");
-    lines.push("  " + s + "〜" + e + "  " + item.label);
-  });
-  lines.push("");
-
-  // 未割り当てタスク
-  if (unassigned.length) {
-    lines.push("【⚠️ 本日中に割り当てできなかったタスク】");
-    unassigned.forEach(function(t) {
-      var icon = ["🔴 ","🟡 ","🟢 "][t.priority-1] || "🟡 ";
-      lines.push("  " + icon + t.title + " (" + t.duration + "分)");
-    });
-    lines.push("  → 明日以降への繰り越しをご検討ください");
-    lines.push("");
-  }
-
-  lines.push("生成: " + Utilities.formatDate(new Date(), tz, "HH:mm"));
-  return lines.join("\n");
-}
-
-// ============================================================
-//  Googleドキュメントに保存
-// ============================================================
-function saveToDoc(date, content) {
-  var title = Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyy-MM-dd") + " 時間割";
-  var doc = DocumentApp.create(title);
-  doc.getBody().setText(content);
-  doc.saveAndClose();
-
-  var url = doc.getUrl();
-  Logger.log("✅ Googleドキュメントに保存しました: " + url);
-  Logger.log("URL: " + url);
+  return count;
 }
 
 // ============================================================
