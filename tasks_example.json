@@ -1,0 +1,9 @@
+{
+  "tasks": [
+    {"title": "メール確認・返信", "duration_min": 30, "priority": 1},
+    {"title": "週次レポート作成", "duration_min": 60, "priority": 1},
+    {"title": "資料レビュー", "duration_min": 45, "priority": 2},
+    {"title": "コード実装", "duration_min": 90, "priority": 2},
+    {"title": "勉強・学習", "duration_min": 30, "priority": 3}
+  ]
+}
